@@ -17,8 +17,13 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 import warnings
 import os
+import sys
 
 warnings.filterwarnings('ignore')
+
+# Fix for Streamlit permission issues in containerized environments
+os.environ['STREAMLIT_SERVER_HEADLESS'] = 'true'
+os.environ['STREAMLIT_BROWSER_GATHER_USAGE_STATS'] = 'false'
 
 # ============================================================================
 # PAGE CONFIGURATION
@@ -330,10 +335,10 @@ def load_and_preprocess_data():
 def train_model(df, categorical_cols, numerical_cols):
     """
     Train Random Forest Classifier with label encoding
-    Returns: model, encoders, target_encoder
+    Returns: model, encoders, target_encoder, feature_names
     """
     if df is None:
-        return None, None, None
+        return None, None, None, None
     
     try:
         with st.spinner("🤖 Training Random Forest model... This may take a moment."):
@@ -354,6 +359,9 @@ def train_model(df, categorical_cols, numerical_cols):
             # Prepare features and target
             X = df_encoded.drop('income', axis=1)
             y = df_encoded['income']
+            
+            # Save feature names in the exact order used for training
+            feature_names = X.columns.tolist()
             
             # Train Random Forest Classifier
             model = RandomForestClassifier(
@@ -411,12 +419,12 @@ def train_model(df, categorical_cols, numerical_cols):
                 </div>
                 """, unsafe_allow_html=True)
             
-            return model, encoders, target_encoder
+            return model, encoders, target_encoder, feature_names
             
     except Exception as e:
         st.error(f"❌ **Error training model:** {str(e)}")
         st.exception(e)
-        return None, None, None
+        return None, None, None, None
 
 # ============================================================================
 # MAIN APPLICATION
@@ -432,7 +440,7 @@ def main():
         st.stop()
     
     # Train model
-    model, encoders, target_encoder = train_model(df, categorical_cols, numerical_cols)
+    model, encoders, target_encoder, feature_names = train_model(df, categorical_cols, numerical_cols)
     
     if model is None:
         st.stop()
@@ -509,6 +517,16 @@ def main():
                     except ValueError as e:
                         st.error(f"❌ Unknown category for **{col}**: {user_input[col]}")
                         st.stop()
+            
+            # CRITICAL: Reorder columns to match the exact order used during training
+            input_df = input_df[feature_names]
+            
+            # Verify column order
+            if list(input_df.columns) != feature_names:
+                st.error("❌ Feature order mismatch detected!")
+                st.write("Expected order:", feature_names)
+                st.write("Current order:", list(input_df.columns))
+                st.stop()
             
             # Make prediction
             prediction = model.predict(input_df)[0]
